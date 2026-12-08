@@ -1,4 +1,3 @@
-
 /*
  * ARCADE GAME LOADER
  * Reads HTML directly from a Supabase TEXT column.

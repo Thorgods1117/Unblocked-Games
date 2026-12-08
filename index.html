@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d16">
+  <title>Arcade — Unblocked Games</title>
+  <meta name="description" content="Browse and play games.">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Arcade home"><span class="brand-mark">✦</span> ARCADE<span class="brand-dot">.</span></a>
+    <nav><a class="nav-link active" href="./">Discover</a></nav>
+    <div class="topbar-right"><span class="live-dot"></span><span class="topbar-label">GAME LIBRARY</span></div>
+  </header>
+
+  <main class="page-shell">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-line"></span> YOUR NEXT FAVORITE GAME</p>
+        <h1>PLAY SOMETHING<br><span>AWESOME.</span></h1>
+        <p class="hero-description">A collection of games, ready when you are.</p>
+        <a class="hero-button" href="#library">EXPLORE GAMES <span>↓</span></a>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-ring ring-one"></div><div class="art-ring ring-two"></div>
+        <div class="art-glow"></div><div class="art-controller">⌘</div>
+        <span class="art-spark spark-one">✦</span><span class="art-spark spark-two">✧</span>
+        <span class="art-cross cross-one">＋</span><span class="art-cross cross-two">＋</span>
+      </div>
+    </section>
+
+    <section class="library-section" id="library">
+      <div class="section-heading">
+        <div><p class="eyebrow">THE COLLECTION</p><h2>Game library <span class="count" id="game-count">—</span></h2></div>
+        <div class="library-status" id="library-status"><span class="status-dot"></span> CONNECTING</div>
+      </div>
+
+      <div class="toolbar">
+        <label class="search-box"><span aria-hidden="true">⌕</span><input id="game-search" type="search" placeholder="Search games..." autocomplete="off"></label>
+        <label class="select-wrap"><span class="sr-only">Filter by genre</span>
+          <select id="genre-filter"><option value="all">All genres</option></select>
+        </label>
+      </div>
+
+      <div id="game-grid" class="game-grid" aria-live="polite">
+        <div class="loading-card"><span class="loader"></span><p>Loading your games...</p></div>
+      </div>
+      <div id="empty-state" class="empty-state hidden"><div class="empty-icon">⌕</div><h3>No games found</h3><p>Try another search or choose a different genre.</p></div>
+      <div id="error-state" class="error-state hidden"></div>
+    </section>
+  </main>
+
+  <footer class="footer"><a class="brand footer-brand" href="./"><span class="brand-mark">✦</span> ARCADE<span class="brand-dot">.</span></a><span>POWERED BY YOUR GAME LIBRARY</span></footer>
+</body>
+</html>

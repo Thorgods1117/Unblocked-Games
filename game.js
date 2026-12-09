@@ -1,16 +1,15 @@
 
 (() => {
-  const $ = id => document.getElementById(id);
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
 
   const titleEl = $("game-title");
   const genreEl = $("game-genre");
   const frame = $("game-frame");
   const loading = $("player-loading");
-  const errorBox = $("game-message");
+  const gameMessage = $("game-message");
   const wrap = $("player-wrap");
-
-  let gameData;
-  let gameStarted = false;
 
   function field(row, names) {
     for (const name of names) {
@@ -22,59 +21,69 @@
   }
 
   function showError(text) {
-    errorBox.textContent = text;
-    errorBox.classList.remove("hidden");
+    gameMessage.textContent = text;
+    gameMessage.classList.remove("hidden");
     loading.classList.add("hidden");
+    console.error(text);
   }
 
-  function getMessages(row) {
-    return [1, 2, 3, 4]
-      .map(number => row[`Popup Message ${number}`])
-      .filter(value => {
-        if (value === null || value === undefined) return false;
-        const text = String(value).trim();
-        return text !== "" && text.toLowerCase() !== "null";
-      })
-      .map(value => String(value).trim());
-  }
+  function getPayload(value) {
+    if (typeof value !== "string") {
+      return value && typeof value === "object" ? value : {};
+    }
 
-  function parseGameCode(raw) {
-    if (raw === null || raw === undefined) return {};
-
-    if (typeof raw === "object") return raw;
-
-    const text = String(raw).trim();
+    const text = value.trim();
     if (!text) return {};
 
-    // A direct website URL.
-    if (/^https?:\/\//i.test(text)) {
+    // A plain URL should be treated as a URL, not as HTML.
+    if (/^https?:\/\/\S+$/i.test(text)) {
       return { url: text };
     }
 
-    // Try to read JSON.
+    // Raw HTML should be used directly.
+    if (text.startsWith("<") || /<(?:!doctype|html|head|body|script|canvas)\b/i.test(text)) {
+      return { html: value };
+    }
+
+    // Also support JSON stored in a text column.
     try {
       const parsed = JSON.parse(text);
 
       if (typeof parsed === "string") {
-        return parseGameCode(parsed);
+        return getPayload(parsed);
       }
 
       if (parsed && typeof parsed === "object") {
         return parsed;
       }
-    } catch {
-      // Not JSON; check whether it is raw HTML below.
+    } catch (_) {
+      // Not JSON; keep it as HTML below.
     }
 
-    // Direct HTML.
-    if (/<(!doctype|html|head|body|script|canvas|iframe)\b/i.test(text)) {
-      return { html: text };
+    return { html: value };
+  }
+
+  function getPopupMessages(row) {
+    const messages = [];
+
+    for (let i = 1; i <= 4; i++) {
+      const value = row[`Popup Message ${i}`];
+
+      if (value === null || value === undefined) continue;
+
+      const text = String(value).trim();
+
+      if (!text || text.toLowerCase() === "null") continue;
+
+      messages.push(text);
     }
 
-    return {};
+    return messages;
   }
 
   function showRobot(messages) {
+    if (messages.length === 0) return false;
+
     const robot = document.createElement("div");
     robot.id = "pregame-robot";
     robot.className = "pregame-robot";
@@ -84,61 +93,66 @@
 
     const heading = document.createElement("div");
     heading.className = "robot-heading";
-    heading.textContent = "GAME GUIDE ROBOT";
+    heading.textContent = "GAME GUIDE";
 
-    const messageText = document.createElement("p");
-    messageText.className = "robot-message";
+    const message = document.createElement("p");
+    message.className = "robot-message";
 
-    // All non-empty messages appear together in ONE speech bubble.
-    messageText.textContent = messages.join("\n\n");
+    // All available messages appear together in this ONE bubble.
+    message.textContent = messages.join("\n\n");
 
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = "Start Game →";
-    button.addEventListener("click", () => {
-      robot.remove();
-      startGame();
-    });
+    button.textContent = "START GAME →";
 
-    bubble.append(heading, messageText, button);
+    bubble.append(heading, message, button);
 
     const character = document.createElement("div");
     character.className = "robot-character";
     character.innerHTML = `
       <span class="robot-antenna"></span>
       <span class="robot-face">🤖</span>
-      <span class="robot-caption">YOUR GAME GUIDE</span>
     `;
 
     robot.append(bubble, character);
     document.body.append(robot);
+
+    button.addEventListener("click", () => {
+      robot.remove();
+      startGame();
+    });
+
+    return true;
   }
 
   function startGame() {
-    if (gameStarted) return;
-    gameStarted = true;
-
     loading.classList.remove("hidden");
-    errorBox.classList.add("hidden");
+    gameMessage.classList.add("hidden");
 
     const rawCode = field(gameData, [
       "Game Code HTML",
-      "Game Code JSON",
       "Game Code",
+      "Game Code JSON",
+      "game_code_html",
       "game_code",
       "gameCode",
       "code",
       "html"
     ]);
 
-    const payload = parseGameCode(rawCode);
+    const payload = getPayload(rawCode);
 
     const html =
       payload.html ||
       payload.htmlCode ||
       payload.gameHtml ||
       payload.content ||
-      (typeof payload.code === "string" ? payload.code : "");
+      (
+        typeof payload.code === "string" &&
+        /<(?:!doctype|html|head|body|script|canvas)\b/i.test(payload.code)
+          ? payload.code
+          : ""
+      );
 
     const url =
       payload.url ||
@@ -150,10 +164,11 @@
       "sandbox",
       "allow-scripts allow-forms allow-pointer-lock allow-modals allow-popups"
     );
+    frame.setAttribute("allow", "fullscreen; autoplay; gamepad");
 
-    frame.addEventListener("load", () => {
+    frame.onload = () => {
       loading.classList.add("hidden");
-    }, { once: true });
+    };
 
     if (typeof html === "string" && html.trim()) {
       frame.srcdoc = html;
@@ -162,8 +177,8 @@
 
       try {
         parsed = new URL(url.trim());
-      } catch {
-        showError("The game URL is not valid.");
+      } catch (_) {
+        showError("The game link in Supabase is not a valid URL.");
         return;
       }
 
@@ -175,25 +190,25 @@
       frame.src = parsed.href;
     } else {
       showError(
-        "I couldn't find playable HTML or a valid website link in the Game Code HTML column. Check that row in Supabase."
+        'No game HTML or URL was found. Check the "Game Code HTML" column.'
       );
       return;
     }
 
-    document.title = `${titleEl.textContent} — Arcade`;
-
-    // Fallback if the browser does not fire the iframe load event.
+    // Avoid leaving the loading overlay on screen forever.
     setTimeout(() => {
       loading.classList.add("hidden");
-    }, 12000);
+    }, 10000);
   }
+
+  let gameData = null;
 
   async function init() {
     const cfg = window.SUPABASE_CONFIG || {};
     const id = new URLSearchParams(location.search).get("id");
 
     if (!id) {
-      showError("No game was selected. Go back to the library and choose a game.");
+      showError("No game was selected. Go back and choose a game.");
       return;
     }
 
@@ -212,6 +227,7 @@
         .maybeSingle();
 
       if (error) throw error;
+
       if (!data) {
         showError("This game could not be found in Supabase.");
         return;
@@ -229,19 +245,20 @@
 
       titleEl.textContent = name;
       genreEl.textContent = genre;
+      document.title = `${name} — Arcade`;
 
-      const messages = getMessages(data);
+      const messages = getPopupMessages(data);
 
-      if (messages.length > 0) {
-        showRobot(messages);
-        loading.classList.add("hidden");
-      } else {
+      // If there are messages, show one robot bubble.
+      // If all four are NULL or blank, start the game immediately.
+      if (!showRobot(messages)) {
         startGame();
       }
-
     } catch (err) {
       console.error(err);
-      showError("Could not load this game: " + (err.message || "Unknown error"));
+      showError(
+        `Could not load this game: ${err.message || "Unknown error"}. Check the Supabase SELECT policy.`
+      );
     }
   }
 
@@ -253,7 +270,7 @@
         await document.exitFullscreen();
       }
     } catch (err) {
-      console.error("Fullscreen error:", err);
+      console.error("Fullscreen request failed:", err);
     }
   });
 

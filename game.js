@@ -114,14 +114,13 @@
 
 
 
+
 function prepareHtml(source) {
   const marker = "/* ARCADE-JS-GAME */";
 
-  // If the game is JavaScript, create a minimal page for it.
   if (source.trimStart().startsWith(marker)) {
     const js = source.slice(source.indexOf(marker) + marker.length);
 
-    // Safely place the JavaScript inside the script element.
     const encodedCode = JSON.stringify(js)
       .replace(/<\/script/gi, "<\\/script");
 
@@ -130,36 +129,24 @@ function prepareHtml(source) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      min-height: 100%;
-      background: white;
-    }
-  </style>
 </head>
 <body>
   <div id="game-root"></div>
   <script>
-    try {
-      const gameCode = ${encodedCode};
-      new Function(gameCode)();
-    } catch (error) {
-      document.getElementById("game-root").textContent =
-        "Game error: " + error.message;
-      console.error(error);
-    }
+    const gameScript = document.createElement("script");
+    gameScript.textContent = ${encodedCode};
+    document.body.appendChild(gameScript);
   <\/script>
 </body>
 </html>`;
   }
 
-  // Keep existing HTML games working normally.
-  if (/<html[\s>]/i.test(source)) {
-    return source;
-  }
+  if (/<html[\s>]/i.test(source)) return source;
+
+  return "<!DOCTYPE html><html><head></head><body>" +
+    source + "</body></html>";
+}
+
 
   return "<!DOCTYPE html><html><head></head><body>" +
     source + "</body></html>";

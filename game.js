@@ -116,15 +116,17 @@
     return { html: value };
   }
 
-  function prepareHtml(source) {
-    const marker = "/* ARCADE-JS-GAME */";
 
-    if (source.trimStart().startsWith(marker)) {
-      const js = source.slice(source.indexOf(marker) + marker.length);
-      const encodedCode = JSON.stringify(js)
-        .replace(/<\/script/gi, "<\\/script");
+function prepareHtml(source) {
+  const marker = "/* ARCADE-JS-GAME */";
 
-      return `<!DOCTYPE html>
+  if (source.trimStart().startsWith(marker)) {
+    const js = source.slice(source.indexOf(marker) + marker.length);
+
+    const encodedCode = JSON.stringify(js)
+      .replace(/<\/script/gi, "<\\/script");
+
+    return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8">
@@ -139,13 +141,16 @@
   <\/script>
 </body>
 </html>`;
-    }
-
-    if (/<html[\s>]/i.test(source)) return source;
-
-    return "<!DOCTYPE html><html><head></head><body>" +
-      source + "</body></html>";
   }
+
+  if (/<html[\s>]/i.test(source)) {
+    return source;
+  }
+
+  return "<!DOCTYPE html><html><head></head><body>" +
+    source + "</body></html>";
+}
+
 
   function loadGame(row) {
     const rawCode = field(row, [

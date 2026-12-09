@@ -1,392 +1,284 @@
-/*
- * ARCADE GAME LOADER
- * Reads HTML directly from a Supabase TEXT column.
- *
- * Supported Supabase columns:
- *   Name of Game
- *   Genre
- *   Game Code HTML
- *
- * Also supports the old column name:
- *   Game Code JSON
- *
- * Required page element IDs:
- *   game-title
- *   game-genre
- *   game-frame
- *   player-loading
- *   game-message
- *   player-wrap
- *   fullscreen-button
- *
- * Supabase configuration should be set in your HTML:
- *
- * window.SUPABASE_CONFIG = {
- *   url: "YOUR_SUPABASE_PROJECT_URL",
- *   anonKey: "YOUR_SUPABASE_ANON_KEY",
- *   table: "Games"
- * };
- */
 
 (() => {
-  "use strict";
+  const $ = (id) => document.getElementById(id);
 
-  // SUPABASE SETTINGS
-  const config = window.SUPABASE_CONFIG || {};
+  const titleEl = $("game-title");
+  const genreEl = $("game-genre");
+  const frame = $("game-frame");
+  const loading = $("player-loading");
+  const errorMessage = $("game-message");
+  const wrap = $("player-wrap");
 
-  const SUPABASE_URL = config.url || window.SUPABASE_URL;
-  const SUPABASE_ANON_KEY = config.anonKey || window.SUPABASE_ANON_KEY;
-  const TABLE_NAME = config.table || "Games";
+  let gameData = null;
+  let popupMessages = [];
+  let currentMessage = 0;
+  let gameStarted = false;
 
-  // PAGE ELEMENTS
-  const get = (id) => document.getElementById(id);
-
-  const titleEl = get("game-title");
-  const genreEl = get("game-genre");
-  const frame = get("game-frame");
-  const loadingEl = get("player-loading");
-  const messageEl = get("game-message");
-  const playerWrap = get("player-wrap");
-  const fullscreenButton = get("fullscreen-button");
-
-  // DISPLAY ERROR MESSAGES
-  function showMessage(message) {
-    if (loadingEl) loadingEl.hidden = true;
-
-    if (messageEl) {
-      messageEl.textContent = message;
-      messageEl.hidden = false;
-    } else {
-      console.error(message);
+  function field(row, candidates) {
+    for (const name of candidates) {
+      if (row[name] !== undefined && row[name] !== null && row[name] !== "") {
+        return row[name];
+      }
     }
+    return "";
   }
 
-  function hideMessage() {
-    if (messageEl) {
-      messageEl.textContent = "";
-      messageEl.hidden = true;
+  function showError(text) {
+    errorMessage.textContent = text;
+    errorMessage.classList.remove("hidden");
+    loading.classList.add("hidden");
+  }
+
+  function extractGamePayload(value) {
+    let payload = value;
+
+    if (typeof payload === "string") {
+      const trimmed = payload.trim();
+      if (!trimmed) return {};
+
+      try {
+        payload = JSON.parse(trimmed);
+      } catch {
+        return { html: payload };
+      }
     }
+
+    if (typeof payload === "string") return { html: payload };
+    if (payload && typeof payload === "object") return payload;
+
+    return {};
   }
 
-  // GET GAME ID FROM URL
-  function getGameId() {
-    const params = new URLSearchParams(window.location.search);
+  function getPopupMessages(row) {
+    const messages = [];
 
-    return (
-      params.get("id") ||
-      params.get("game") ||
-      params.get("gameId")
-    );
+    for (let i = 1; i <= 4; i++) {
+      const value = row[`Popup Message ${i}`];
+
+      if (value === null || value === undefined) continue;
+
+      const message = String(value).trim();
+
+      if (!message || message.toLowerCase() === "null") continue;
+
+      messages.push(message);
+    }
+
+    return messages;
   }
 
-  // STORAGE FALLBACK FOR SANDBOXED GAMES
-  function makeStorageShim() {
-    return `
-      <script>
-      (() => {
-        function makeStore() {
-          const data = Object.create(null);
+  function createRobot() {
+    const robot = document.createElement("div");
+    robot.id = "pregame-robot";
+    robot.className = "pregame-robot hidden";
 
-          return {
-            getItem(key) {
-              key = String(key);
-              return Object.prototype.hasOwnProperty.call(data, key)
-                ? data[key]
-                : null;
-            },
-
-            setItem(key, value) {
-              data[String(key)] = String(value);
-            },
-
-            removeItem(key) {
-              delete data[String(key)];
-            },
-
-            clear() {
-              Object.keys(data).forEach(key => delete data[key]);
-            },
-
-            key(index) {
-              return Object.keys(data)[index] ?? null;
-            },
-
-            get length() {
-              return Object.keys(data).length;
-            }
-          };
-        }
-
-        try {
-          void window.localStorage;
-        } catch (error) {
-          try {
-            Object.defineProperty(window, "localStorage", {
-              configurable: true,
-              value: makeStore()
-            });
-          } catch (_) {}
-        }
-
-        try {
-          void window.sessionStorage;
-        } catch (error) {
-          try {
-            Object.defineProperty(window, "sessionStorage", {
-              configurable: true,
-              value: makeStore()
-            });
-          } catch (_) {}
-        }
-      })();
-      <\/script>
+    robot.innerHTML = `
+      <div class="robot-bubble" role="status" aria-live="polite">
+        <p id="robot-message"></p>
+        <button id="robot-continue" type="button">Continue →</button>
+      </div>
+      <div class="robot-character" aria-label="Game helper robot">
+        <span class="robot-antenna"></span>
+        <span class="robot-face">🤖</span>
+        <span class="robot-caption">GAME GUIDE</span>
+      </div>
     `;
+
+    document.body.append(robot);
+
+    const button = $("robot-continue");
+
+    button.addEventListener("click", () => {
+      currentMessage++;
+
+      if (currentMessage < popupMessages.length) {
+        showCurrentPopup();
+      } else {
+        robot.classList.add("hidden");
+        startGame();
+      }
+    });
+
+    return robot;
   }
 
-  // PREPARE HTML BEFORE LOADING IT
-  function prepareHtml(html) {
-    const shim = makeStorageShim();
+  function showCurrentPopup() {
+    const robot = $("pregame-robot");
+    const text = $("robot-message");
+    const button = $("robot-continue");
 
-    if (/<head(?:\s[^>]*)?>/i.test(html)) {
-      return html.replace(
-        /<head(?:\s[^>]*)?>/i,
-        match => match + shim
-      );
+    if (!robot || currentMessage >= popupMessages.length) {
+      if (robot) robot.classList.add("hidden");
+      startGame();
+      return;
     }
 
-    if (/<html(?:\s[^>]*)?>/i.test(html)) {
-      return html.replace(
-        /<html(?:\s[^>]*)?>/i,
-        match => match + "<head>" + shim + "</head>"
-      );
-    }
+    text.textContent = popupMessages[currentMessage];
 
-    return (
-      "<!doctype html>" +
-      "<html><head>" + shim + "</head>" +
-      "<body>" + html + "</body></html>"
-    );
+    button.textContent =
+      currentMessage === popupMessages.length - 1
+        ? "Start Game →"
+        : "Continue →";
+
+    robot.classList.remove("hidden");
+    loading.classList.add("hidden");
   }
 
-  // GET HTML DIRECTLY FROM THE SUPABASE ROW
-  function getHtmlFromRow(row) {
-    const possibleColumns = [
+  function startGame() {
+    if (gameStarted) return;
+    gameStarted = true;
+
+    loading.classList.remove("hidden");
+    errorMessage.classList.add("hidden");
+
+    const rawCode = field(gameData, [
       "Game Code HTML",
       "Game Code JSON",
-      "game_code_html",
+      "Game Code",
       "game_code",
+      "gameCode",
+      "code",
       "html"
-    ];
+    ]);
 
-    for (const column of possibleColumns) {
-      const value = row[column];
+    const payload = extractGamePayload(rawCode);
 
-      if (typeof value === "string" && value.trim()) {
-        const trimmed = value.trim();
+    const html =
+      payload.html ||
+      payload.htmlCode ||
+      payload.gameHtml ||
+      payload.content ||
+      (
+        typeof payload.code === "string" &&
+        /<(!doctype|html|body|script|canvas)/i.test(payload.code)
+          ? payload.code
+          : ""
+      );
 
-        // Also support rows that still contain JSON-formatted text.
-        if (trimmed.startsWith("{")) {
-          try {
-            const parsed = JSON.parse(trimmed);
+    const url =
+      payload.url ||
+      payload.src ||
+      payload.gameUrl ||
+      payload.iframeUrl;
 
-            const nested =
-              parsed.html ||
-              parsed.htmlCode ||
-              parsed.gameHtml ||
-              parsed.content;
+    frame.addEventListener(
+      "load",
+      () => loading.classList.add("hidden"),
+      { once: true }
+    );
 
-            if (typeof nested === "string" && nested.trim()) {
-              return nested;
-            }
-          } catch (_) {
-            // If it isn't JSON, use the original text as HTML.
-          }
-        }
+    if (html && typeof html === "string") {
+      frame.setAttribute(
+        "sandbox",
+        "allow-scripts allow-forms allow-pointer-lock allow-modals allow-popups"
+      );
+      frame.srcdoc = html;
+    } else if (url && typeof url === "string") {
+      let parsed;
 
-        return value;
+      try {
+        parsed = new URL(url);
+      } catch {
+        showError("The game URL in Supabase is invalid.");
+        return;
       }
 
-      if (value && typeof value === "object") {
-        const nested =
-          value.html ||
-          value.htmlCode ||
-          value.gameHtml ||
-          value.content;
-
-        if (typeof nested === "string" && nested.trim()) {
-          return nested;
-        }
+      if (!["https:", "http:"].includes(parsed.protocol)) {
+        showError("Only HTTP and HTTPS game URLs are supported.");
+        return;
       }
-    }
 
-    return null;
-  }
-
-  // LOAD SUPABASE JAVASCRIPT LIBRARY
-  async function loadSupabaseLibrary() {
-    if (window.supabase && window.supabase.createClient) {
+      frame.setAttribute(
+        "sandbox",
+        "allow-scripts allow-forms allow-pointer-lock allow-modals allow-popups"
+      );
+      frame.src = parsed.href;
+    } else {
+      showError(
+        "This row does not contain playable HTML or a game URL. Check the Game Code HTML column."
+      );
       return;
     }
 
-    await new Promise((resolve, reject) => {
-      const script = document.createElement("script");
+    document.title = `${titleEl.textContent} — Arcade`;
 
-      script.src =
-        "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
-
-      script.onload = resolve;
-
-      script.onerror = () => {
-        reject(
-          new Error("Could not load the Supabase library.")
-        );
-      };
-
-      document.head.appendChild(script);
-    });
+    // Fallback in case the game does not trigger an iframe load event.
+    setTimeout(() => {
+      loading.classList.add("hidden");
+    }, 10000);
   }
 
-  // MAIN GAME LOADER
   async function init() {
-    hideMessage();
+    const cfg = window.SUPABASE_CONFIG || {};
+    const id = new URLSearchParams(location.search).get("id");
 
-    if (!frame) {
-      showMessage(
-        'Missing iframe element with id="game-frame".'
-      );
+    if (!id) {
+      showError("No game was selected. Return to the game library and choose a game.");
       return;
     }
 
-    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-      showMessage(
-        "Supabase settings are missing. Check SUPABASE_CONFIG."
-      );
-      return;
-    }
-
-    const gameId = getGameId();
-
-    if (!gameId) {
-      showMessage(
-        "No game ID was provided in the page URL."
-      );
+    if (!window.supabase || !cfg.url || !cfg.anonKey) {
+      showError("Supabase is not configured. Check config.js.");
       return;
     }
 
     try {
-      if (loadingEl) {
-        loadingEl.hidden = false;
-      }
+      const client = window.supabase.createClient(cfg.url, cfg.anonKey);
 
-      await loadSupabaseLibrary();
-
-      const client = window.supabase.createClient(
-        SUPABASE_URL,
-        SUPABASE_ANON_KEY
-      );
-
-      // GET THE GAME FROM SUPABASE
       const { data, error } = await client
-        .from(TABLE_NAME)
+        .from(cfg.table || "Games")
         .select("*")
-        .eq("id", gameId)
-        .single();
+        .eq("id", id)
+        .maybeSingle();
 
-      if (error) {
-        throw error;
-      }
+      if (error) throw error;
 
       if (!data) {
-        throw new Error("That game could not be found.");
+        showError("That game could not be found.");
+        return;
       }
 
-      // GET HTML FROM TEXT COLUMN
-      const html = getHtmlFromRow(data);
+      gameData = data;
 
-      if (!html) {
-        throw new Error(
-          'No HTML found. Check the "Game Code HTML" column.'
-        );
+      const name = field(data, [
+        "Name of Game", "name", "Name", "title", "game_name"
+      ]) || "Untitled game";
+
+      const genre = field(data, [
+        "Genre", "genre", "category"
+      ]) || "Other";
+
+      titleEl.textContent = name;
+      genreEl.textContent = genre;
+
+      popupMessages = getPopupMessages(data);
+
+      if (popupMessages.length > 0) {
+        createRobot();
+        showCurrentPopup();
+      } else {
+        startGame();
       }
 
-      // UPDATE GAME INFORMATION
-      if (titleEl) {
-        titleEl.textContent =
-          data["Name of Game"] ||
-          data.name ||
-          "Game";
-      }
-
-      if (genreEl) {
-        genreEl.textContent =
-          data.Genre ||
-          data.genre ||
-          "";
-      }
-
-      // LOAD THE HTML INTO THE GAME FRAME
-      frame.setAttribute(
-        "sandbox",
-        "allow-scripts allow-forms allow-pointer-lock allow-popups"
-      );
-
-      frame.setAttribute(
-        "allow",
-        "fullscreen; autoplay; gamepad"
-      );
-
-      frame.onload = () => {
-        if (loadingEl) {
-          loadingEl.hidden = true;
-        }
-
-        hideMessage();
-      };
-
-      frame.srcdoc = prepareHtml(html);
-
-    } catch (error) {
-      console.error("Game loading error:", error);
-
-      showMessage(
-        error.message ||
-        "Something went wrong while loading the game."
+    } catch (err) {
+      console.error(err);
+      showError(
+        `Could not load this game: ${err.message || "Unknown error"}. Check your Supabase SELECT policy.`
       );
     }
   }
 
-  // FULLSCREEN BUTTON
-  if (fullscreenButton) {
-    fullscreenButton.addEventListener(
-      "click",
-      async () => {
-        const target = playerWrap || frame;
-
-        if (!target) return;
-
-        try {
-          if (!document.fullscreenElement) {
-            if (target.requestFullscreen) {
-              await target.requestFullscreen();
-            }
-          } else if (document.exitFullscreen) {
-            await document.exitFullscreen();
-          }
-        } catch (error) {
-          console.error("Fullscreen error:", error);
-        }
+  $("fullscreen-button").addEventListener("click", async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await wrap.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
       }
-    );
-  }
+    } catch (err) {
+      console.error("Fullscreen request failed:", err);
+    }
+  });
 
-  // START WHEN PAGE IS READY
-  if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      init
-    );
-  } else {
-    init();
-  }
-
+  init();
 })();

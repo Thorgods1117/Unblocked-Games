@@ -235,9 +235,9 @@
 
     if (typeof html === "string" && html.trim()) {
       frame.setAttribute(
-        "sandbox",
-        "allow-scripts allow-forms allow-pointer-lock allow-modals allow-popups"
-      );
+  "sandbox",
+  "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals allow-popups"
+);
 
       frame.srcdoc = prepareHtml(html);
       return;

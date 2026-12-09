@@ -63,67 +63,69 @@
     return { html: value };
   }
 
-  function getPopupMessages(row) {
-    const messages = [];
 
-    for (let i = 1; i <= 4; i++) {
-      const value = row[`Popup Message ${i}`];
+function getRandomPopupMessage(row) {
+  const messages = [];
 
-      if (value === null || value === undefined) continue;
+  for (let i = 1; i <= 4; i++) {
+    const value = row[`Popup Message ${i}`];
 
-      const text = String(value).trim();
+    if (value === null || value === undefined) continue;
 
-      if (!text || text.toLowerCase() === "null") continue;
+    const message = String(value).trim();
 
-      messages.push(text);
-    }
+    if (!message || message.toLowerCase() === "null") continue;
 
-    return messages;
+    messages.push(message);
   }
 
-  function showRobot(messages) {
-    if (messages.length === 0) return false;
+  if (messages.length === 0) return null;
 
-    const robot = document.createElement("div");
-    robot.id = "pregame-robot";
-    robot.className = "pregame-robot";
+  return messages[Math.floor(Math.random() * messages.length)];
+}
 
-    const bubble = document.createElement("div");
-    bubble.className = "robot-bubble";
 
-    const heading = document.createElement("div");
-    heading.className = "robot-heading";
-    heading.textContent = "GAME GUIDE";
+function showRobot(message) {
+  if (!message) return false;
 
-    const message = document.createElement("p");
-    message.className = "robot-message";
+  const robot = document.createElement("div");
+  robot.id = "pregame-robot";
+  robot.className = "pregame-robot";
 
-    // All available messages appear together in this ONE bubble.
-    message.textContent = messages.join("\n\n");
+  const bubble = document.createElement("div");
+  bubble.className = "robot-bubble";
 
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = "START GAME →";
+  const heading = document.createElement("div");
+  heading.className = "robot-heading";
+  heading.textContent = "GAME GUIDE";
 
-    bubble.append(heading, message, button);
+  const messageText = document.createElement("p");
+  messageText.className = "robot-message";
+  messageText.textContent = message;
 
-    const character = document.createElement("div");
-    character.className = "robot-character";
-    character.innerHTML = `
-      <span class="robot-antenna"></span>
-      <span class="robot-face">🤖</span>
-    `;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "START GAME →";
 
-    robot.append(bubble, character);
-    document.body.append(robot);
+  bubble.append(heading, messageText, button);
 
-    button.addEventListener("click", () => {
-      robot.remove();
-      startGame();
-    });
+  const character = document.createElement("div");
+  character.className = "robot-character";
+  character.innerHTML = `
+    <span class="robot-antenna"></span>
+    <span class="robot-face">🤖</span>
+  `;
 
-    return true;
-  }
+  robot.append(bubble, character);
+  document.body.append(robot);
+
+  button.addEventListener("click", () => {
+    robot.remove();
+    startGame();
+  });
+
+  return true;
+}
 
   function startGame() {
     loading.classList.remove("hidden");
@@ -247,12 +249,11 @@
       genreEl.textContent = genre;
       document.title = `${name} — Arcade`;
 
-      const messages = getPopupMessages(data);
+      const randomMessage = getRandomPopupMessage(data);
 
-      // If there are messages, show one robot bubble.
-      // If all four are NULL or blank, start the game immediately.
-      if (!showRobot(messages)) {
-        startGame();
+if (!showRobot(randomMessage)) {
+  startGame();
+}
       }
     } catch (err) {
       console.error(err);

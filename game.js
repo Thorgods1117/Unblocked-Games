@@ -147,12 +147,11 @@ function prepareHtml(source) {
     return source;
   }
 
-  return "<!DOCTYPE html><html><head></head><body>" +
-    source + "</body></html>";
+return "<!DOCTYPE html><html><head></head><body>" +
+  source + "</body></html>";
 }
 
-
-  function loadGame(row) {
+function loadGame(row) {
     const rawCode = field(row, [
       "Game Code HTML",
       "Game Code",

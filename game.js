@@ -112,19 +112,60 @@
     return { html: value };
   }
 
-  function prepareHtml(html) {
-    if (!/<html(?:\s[^>]*)?>/i.test(html)) {
-      return `<!doctype html>
-        <html>
-        <head><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        </head>
-        <body>${html}</body>
-        </html>`;
-    }
 
-    return html;
+function prepareHtml(html) {
+  const shim = `<script>
+    (() => {
+      function createStorage() {
+        const values = Object.create(null);
+
+        return {
+          getItem(key) {
+            key = String(key);
+            return Object.prototype.hasOwnProperty.call(values, key)
+              ? values[key] : null;
+          },
+          setItem(key, value) {
+            values[String(key)] = String(value);
+          },
+          removeItem(key) {
+            delete values[String(key)];
+          },
+          clear() {
+            Object.keys(values).forEach(key => delete values[key]);
+          },
+          key(index) {
+            return Object.keys(values)[index] ?? null;
+          },
+          get length() {
+            return Object.keys(values).length;
+          }
+        };
+      }
+
+      for (const name of ["localStorage", "sessionStorage"]) {
+        try {
+          window[name].getItem("__arcade_test__");
+        } catch (_) {
+          try {
+            Object.defineProperty(window, name, {
+              configurable: true,
+              value: createStorage()
+            });
+          } catch (_) {}
+        }
+      }
+    })();
+  <\/script>`;
+
+  if (/<head(?:\s[^>]*)?>/i.test(html)) {
+    return html.replace(/<head(?:\s[^>]*)?>/i, head => head + shim);
   }
+
+  return "<!doctype html><html><head>" + shim +
+    "</head><body>" + html + "</body></html>";
+}
+
 
   function loadGame(row) {
     const rawCode = field(row, [

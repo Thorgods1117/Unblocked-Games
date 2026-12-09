@@ -27,6 +27,7 @@
     console.error(message);
   }
 
+  // Alfred's random message
   function getRandomPopupMessage(row) {
     const messages = [];
 
@@ -47,11 +48,12 @@
       : null;
   }
 
+  // Display Alfred
   function showRobot(message) {
-    if (!message) return;
-
     const oldRobot = $("pregame-robot");
     if (oldRobot) oldRobot.remove();
+
+    if (!message) return;
 
     const robot = document.createElement("div");
     robot.id = "pregame-robot";
@@ -72,9 +74,11 @@
 
     const character = document.createElement("div");
     character.className = "robot-character";
+
     character.innerHTML = `
       <span class="robot-antenna"></span>
       <span class="robot-face">🤖</span>
+      <span class="robot-name-tag">ALFRED</span>
     `;
 
     robot.append(bubble, character);
@@ -112,19 +116,15 @@
     return { html: value };
   }
 
+  function prepareHtml(source) {
+    const marker = "/* ARCADE-JS-GAME */";
 
+    if (source.trimStart().startsWith(marker)) {
+      const js = source.slice(source.indexOf(marker) + marker.length);
+      const encodedCode = JSON.stringify(js)
+        .replace(/<\/script/gi, "<\\/script");
 
-
-function prepareHtml(source) {
-  const marker = "/* ARCADE-JS-GAME */";
-
-  if (source.trimStart().startsWith(marker)) {
-    const js = source.slice(source.indexOf(marker) + marker.length);
-
-    const encodedCode = JSON.stringify(js)
-      .replace(/<\/script/gi, "<\\/script");
-
-    return `<!DOCTYPE html>
+      return `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="UTF-8">
@@ -139,24 +139,13 @@ function prepareHtml(source) {
   <\/script>
 </body>
 </html>`;
+    }
+
+    if (/<html[\s>]/i.test(source)) return source;
+
+    return "<!DOCTYPE html><html><head></head><body>" +
+      source + "</body></html>";
   }
-
-  if (/<html[\s>]/i.test(source)) return source;
-
-  return "<!DOCTYPE html><html><head></head><body>" +
-    source + "</body></html>";
-}
-
-
-  return "<!DOCTYPE html><html><head></head><body>" +
-    source + "</body></html>";
-}
-
-
-  return "<!doctype html><html><head>" + shim +
-    "</head><body>" + html + "</body></html>";
-}
-
 
   function loadGame(row) {
     const rawCode = field(row, [
@@ -204,7 +193,6 @@ function prepareHtml(source) {
     frame.setAttribute("allowfullscreen", "");
 
     if (typeof html === "string" && html.trim()) {
-      // HTML games are displayed directly in the preview.
       frame.removeAttribute("sandbox");
       frame.srcdoc = prepareHtml(html);
       return;
@@ -280,14 +268,6 @@ function prepareHtml(source) {
       showRobot(getRandomPopupMessage(data));
       loadGame(data);
 
-      setTimeout(() => {
-        if (!frame.contentWindow) {
-          showError("The game preview could not be started.");
-        } else {
-          loading.classList.add("hidden");
-        }
-      }, 15000);
-
     } catch (err) {
       console.error(err);
       showError(
@@ -310,3 +290,4 @@ function prepareHtml(source) {
 
   init();
 })();
+

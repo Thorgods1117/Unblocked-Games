@@ -8,14 +8,15 @@
   const count = $("game-count");
   const empty = $("empty-state");
   const error = $("error-state");
+
   let games = [];
 
   function setStatus(text, isError = false) {
     status.innerHTML = `<span class="status-dot ${isError ? "status-error" : ""}"></span>${text}`;
   }
 
-  function field(row, candidates) {
-    for (const name of candidates) {
+  function field(row, names) {
+    for (const name of names) {
       if (row[name] !== undefined && row[name] !== null && row[name] !== "") {
         return row[name];
       }
@@ -24,90 +25,82 @@
   }
 
   function getName(row) {
-    return String(field(row, ["Name of Game", "name", "Name", "title", "game_name"]) || "Untitled game");
+    return String(field(row, ["Name of Game", "name", "Name", "title"]) || "Untitled game");
   }
 
   function getGenre(row) {
     return String(field(row, ["Genre", "genre", "category"]) || "Other");
   }
 
-  function isShownOnHomePage(row) {
-    const value = field(row, ["On Home Page?", "On Home Page", "on_home_page"]);
-    return String(value).trim().toLowerCase() === "yes";
+  function isHomePageGame(row) {
+    const value = row["On Home Page?"];
+    return String(value ?? "").trim().toLowerCase() === "yes";
   }
 
-  function gameUrl(row) {
-    const id = field(row, ["id", "ID"]);
-    return `game.html?id=${encodeURIComponent(id)}`;
-  }
-
-  function card(row, index) {
+  function makeCard(row, index) {
     const name = getName(row);
     const genre = getGenre(row);
-    const palette = ["tile-purple", "tile-blue", "tile-pink", "tile-green", "tile-orange"];
+    const colors = ["tile-purple", "tile-blue", "tile-pink", "tile-green", "tile-orange"];
 
-    const el = document.createElement("a");
-    el.className = "game-card";
-    el.href = gameUrl(row);
+    const link = document.createElement("a");
+    link.className = "game-card";
+    link.href = `game.html?id=${encodeURIComponent(row.id)}`;
 
     const art = document.createElement("div");
-    art.className = `game-art ${palette[index % palette.length]}`;
+    art.className = `game-art ${colors[index % colors.length]}`;
 
     const icon = document.createElement("span");
     icon.className = "game-art-icon";
-    icon.textContent = name.trim().charAt(0).toUpperCase() || "▶";
+    icon.textContent = name.charAt(0).toUpperCase();
 
-    const label = document.createElement("span");
-    label.className = "play-overlay";
-    label.textContent = "PLAY NOW ↗";
+    const play = document.createElement("span");
+    play.className = "play-overlay";
+    play.textContent = "PLAY NOW ↗";
 
-    art.append(icon, label);
+    art.append(icon, play);
 
     const details = document.createElement("div");
     details.className = "game-card-details";
 
-    const title = document.createElement("h3");
-    title.textContent = name;
+    const heading = document.createElement("h3");
+    heading.textContent = name;
 
     const tag = document.createElement("span");
     tag.className = "genre-tag";
     tag.textContent = genre;
 
-    details.append(title, tag);
-    el.append(art, details);
+    details.append(heading, tag);
+    link.append(art, details);
 
-    return el;
+    return link;
   }
 
   function render() {
     const term = search.value.trim().toLowerCase();
     const genre = genreFilter.value;
 
-    const filtered = games.filter((row) => {
-      const name = getName(row).toLowerCase();
-      const category = getGenre(row);
-      return name.includes(term) && (genre === "all" || category === genre);
+    const filtered = games.filter(row => {
+      return getName(row).toLowerCase().includes(term) &&
+        (genre === "all" || getGenre(row) === genre);
     });
 
     grid.replaceChildren();
-    filtered.forEach((row, i) => grid.append(card(row, i)));
+    filtered.forEach((row, index) => {
+      grid.append(makeCard(row, index));
+    });
 
     count.textContent = String(games.length).padStart(2, "0");
-    empty.classList.toggle("hidden", filtered.length !== 0);
+    empty.classList.toggle("hidden", filtered.length > 0);
   }
 
   async function init() {
     const cfg = window.SUPABASE_CONFIG || {};
 
-    if (!window.supabase || !cfg.url || !cfg.anonKey) {
-      grid.replaceChildren();
-      setStatus("SETUP REQUIRED", true);
-      error.classList.remove("hidden");
-      error.textContent = "Supabase is not configured. Check config.js.";
-      return;
-    }
-
     try {
+      if (!window.supabase || !cfg.url || !cfg.anonKey) {
+        throw new Error("Supabase settings are missing from config.js.");
+      }
+
       const client = window.supabase.createClient(cfg.url, cfg.anonKey);
 
       const { data, error: queryError } = await client
@@ -117,16 +110,16 @@
 
       if (queryError) throw queryError;
 
-      // Only show games marked Yes in the On Home Page? column.
-      games = (data || []).filter(isShownOnHomePage);
-
-      const genres = [...new Set(games.map(getGenre))]
-        .sort((a, b) => a.localeCompare(b));
+      // Only rows whose On Home Page? value is Yes are shown.
+      games = (data || []).filter(isHomePageGame);
 
       genreFilter.querySelectorAll("option:not([value='all'])")
         .forEach(option => option.remove());
 
-      genres.forEach((genre) => {
+      const genres = [...new Set(games.map(getGenre))]
+        .sort((a, b) => a.localeCompare(b));
+
+      genres.forEach(genre => {
         const option = document.createElement("option");
         option.value = genre;
         option.textContent = genre;
@@ -136,18 +129,21 @@
       setStatus("LIVE FROM SUPABASE");
       render();
 
-      if (!games.length) {
+      if (games.length === 0) {
         empty.classList.remove("hidden");
         empty.querySelector("h3").textContent = "No games to display";
         empty.querySelector("p").textContent =
-          'Add games or set "On Home Page?" to Yes in Supabase.';
+          'Set "On Home Page?" to Yes for the games you want displayed.';
       }
+
+      console.log("Games returned:", data?.length || 0);
+      console.log("Games shown on homepage:", games.length);
+
     } catch (err) {
       console.error(err);
       setStatus("CONNECTION ERROR", true);
       error.classList.remove("hidden");
-      error.textContent =
-        `Could not load games: ${err.message || "Unknown error"}. Check your Supabase settings and SELECT policy.`;
+      error.textContent = "Could not load games: " + err.message;
       grid.replaceChildren();
     }
   }

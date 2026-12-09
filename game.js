@@ -259,10 +259,7 @@
       }
 
       // External pages sometimes need their own origin permissions.
-      frame.setAttribute(
-        "sandbox",
-        "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals allow-popups"
-      );
+      frame.removeAttribute("sandbox");
 
       frame.src = parsed.href;
       return;

@@ -20,16 +20,15 @@
     return "";
   }
 
-  function showError(text) {
-    gameMessage.textContent = text;
+  function showError(message) {
+    gameMessage.textContent = message;
     gameMessage.classList.remove("hidden");
     loading.classList.add("hidden");
-    console.error(text);
+    console.error(message);
   }
 
-  // Pick exactly ONE random non-empty popup message.
   function getRandomPopupMessage(row) {
-    const available = [];
+    const messages = [];
 
     for (let i = 1; i <= 4; i++) {
       const value = row[`Popup Message ${i}`];
@@ -38,20 +37,21 @@
 
       const text = String(value).trim();
 
-      if (!text || text.toLowerCase() === "null") continue;
-
-      available.push(text);
+      if (text && text.toLowerCase() !== "null") {
+        messages.push(text);
+      }
     }
 
-    if (available.length === 0) return null;
-
-    const randomIndex = Math.floor(Math.random() * available.length);
-    return available[randomIndex];
+    return messages.length
+      ? messages[Math.floor(Math.random() * messages.length)]
+      : null;
   }
 
-  // Show one message. No button is created.
   function showRobot(message) {
     if (!message) return;
+
+    const oldRobot = $("pregame-robot");
+    if (oldRobot) oldRobot.remove();
 
     const robot = document.createElement("div");
     robot.id = "pregame-robot";
@@ -80,31 +80,23 @@
     robot.append(bubble, character);
     document.body.append(robot);
 
-    // Automatically hide the message after 8 seconds.
     setTimeout(() => {
       robot.classList.add("robot-fade-out");
       setTimeout(() => robot.remove(), 500);
     }, 8000);
   }
 
-  // Read raw HTML, direct URLs, or JSON.
   function extractGamePayload(value) {
-    if (value && typeof value === "object") {
-      return value;
-    }
-
+    if (value && typeof value === "object") return value;
     if (typeof value !== "string") return {};
 
     const text = value.trim();
-
     if (!text) return {};
 
-    // Direct URL.
     if (/^https?:\/\/\S+$/i.test(text)) {
       return { url: text };
     }
 
-    // Try JSON before treating text as HTML.
     if (text.startsWith("{") || text.startsWith('"')) {
       try {
         const parsed = JSON.parse(text);
@@ -113,87 +105,25 @@
           return extractGamePayload(parsed);
         }
 
-        if (parsed && typeof parsed === "object") {
-          return parsed;
-        }
-      } catch (_) {
-        // Continue and check for HTML.
-      }
-    }
-
-    // Raw HTML.
-    if (
-      text.startsWith("<") ||
-      /<(?:!doctype|html|head|body|script|canvas)\b/i.test(text)
-    ) {
-      return { html: value };
+        if (parsed && typeof parsed === "object") return parsed;
+      } catch (_) {}
     }
 
     return { html: value };
   }
 
-  function storageShim() {
-    return `<script>
-      (() => {
-        function createStorage() {
-          const values = Object.create(null);
-
-          return {
-            getItem(key) {
-              key = String(key);
-              return Object.prototype.hasOwnProperty.call(values, key)
-                ? values[key] : null;
-            },
-            setItem(key, value) {
-              values[String(key)] = String(value);
-            },
-            removeItem(key) {
-              delete values[String(key)];
-            },
-            clear() {
-              Object.keys(values).forEach(key => delete values[key]);
-            },
-            key(index) {
-              return Object.keys(values)[index] ?? null;
-            },
-            get length() {
-              return Object.keys(values).length;
-            }
-          };
-        }
-
-        for (const name of ["localStorage", "sessionStorage"]) {
-          try {
-            window[name].getItem("__arcade_test__");
-          } catch (_) {
-            try {
-              Object.defineProperty(window, name, {
-                configurable: true,
-                value: createStorage()
-              });
-            } catch (_) {}
-          }
-        }
-      })();
-    <\/script>`;
-  }
-
   function prepareHtml(html) {
-    const shim = storageShim();
-
-    if (/<head(?:\s[^>]*)?>/i.test(html)) {
-      return html.replace(/<head(?:\s[^>]*)?>/i, head => head + shim);
+    if (!/<html(?:\s[^>]*)?>/i.test(html)) {
+      return `<!doctype html>
+        <html>
+        <head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        </head>
+        <body>${html}</body>
+        </html>`;
     }
 
-    if (/<html(?:\s[^>]*)?>/i.test(html)) {
-      return html.replace(
-        /<html(?:\s[^>]*)?>/i,
-        tag => tag + "<head>" + shim + "</head>"
-      );
-    }
-
-    return "<!doctype html><html><head>" +
-      shim + "</head><body>" + html + "</body></html>";
+    return html;
   }
 
   function loadGame(row) {
@@ -227,18 +157,23 @@
       payload.iframeUrl ||
       "";
 
+    loading.classList.remove("hidden");
+    gameMessage.classList.add("hidden");
+
     frame.onload = () => {
       loading.classList.add("hidden");
     };
 
+    frame.onerror = () => {
+      showError("The game could not be loaded. Check its HTML or hosting website.");
+    };
+
     frame.setAttribute("allow", "fullscreen; autoplay; gamepad");
+    frame.setAttribute("allowfullscreen", "");
 
     if (typeof html === "string" && html.trim()) {
-      frame.setAttribute(
-  "sandbox",
-  "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals allow-popups"
-);
-
+      // HTML games are displayed directly in the preview.
+      frame.removeAttribute("sandbox");
       frame.srcdoc = prepareHtml(html);
       return;
     }
@@ -258,9 +193,7 @@
         return;
       }
 
-      // External pages sometimes need their own origin permissions.
       frame.removeAttribute("sandbox");
-
       frame.src = parsed.href;
       return;
     }
@@ -312,16 +245,16 @@
       genreEl.textContent = genre;
       document.title = `${name} — Arcade`;
 
-      // Show one random message, then load the game immediately.
-      const randomMessage = getRandomPopupMessage(data);
-      showRobot(randomMessage);
-
+      showRobot(getRandomPopupMessage(data));
       loadGame(data);
 
-      // Fallback if the iframe does not trigger its load event.
       setTimeout(() => {
-        loading.classList.add("hidden");
-      }, 12000);
+        if (!frame.contentWindow) {
+          showError("The game preview could not be started.");
+        } else {
+          loading.classList.add("hidden");
+        }
+      }, 15000);
 
     } catch (err) {
       console.error(err);

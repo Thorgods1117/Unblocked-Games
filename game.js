@@ -113,54 +113,58 @@
   }
 
 
-function prepareHtml(html) {
-  const shim = `<script>
-    (() => {
-      function createStorage() {
-        const values = Object.create(null);
 
-        return {
-          getItem(key) {
-            key = String(key);
-            return Object.prototype.hasOwnProperty.call(values, key)
-              ? values[key] : null;
-          },
-          setItem(key, value) {
-            values[String(key)] = String(value);
-          },
-          removeItem(key) {
-            delete values[String(key)];
-          },
-          clear() {
-            Object.keys(values).forEach(key => delete values[key]);
-          },
-          key(index) {
-            return Object.keys(values)[index] ?? null;
-          },
-          get length() {
-            return Object.keys(values).length;
-          }
-        };
-      }
+function prepareHtml(source) {
+  const marker = "/* ARCADE-JS-GAME */";
 
-      for (const name of ["localStorage", "sessionStorage"]) {
-        try {
-          window[name].getItem("__arcade_test__");
-        } catch (_) {
-          try {
-            Object.defineProperty(window, name, {
-              configurable: true,
-              value: createStorage()
-            });
-          } catch (_) {}
-        }
-      }
-    })();
-  <\/script>`;
+  // If the game is JavaScript, create a minimal page for it.
+  if (source.trimStart().startsWith(marker)) {
+    const js = source.slice(source.indexOf(marker) + marker.length);
 
-  if (/<head(?:\s[^>]*)?>/i.test(html)) {
-    return html.replace(/<head(?:\s[^>]*)?>/i, head => head + shim);
+    // Safely place the JavaScript inside the script element.
+    const encodedCode = JSON.stringify(js)
+      .replace(/<\/script/gi, "<\\/script");
+
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background: white;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-root"></div>
+  <script>
+    try {
+      const gameCode = ${encodedCode};
+      new Function(gameCode)();
+    } catch (error) {
+      document.getElementById("game-root").textContent =
+        "Game error: " + error.message;
+      console.error(error);
+    }
+  <\/script>
+</body>
+</html>`;
   }
+
+  // Keep existing HTML games working normally.
+  if (/<html[\s>]/i.test(source)) {
+    return source;
+  }
+
+  return "<!DOCTYPE html><html><head></head><body>" +
+    source + "</body></html>";
+}
+
 
   return "<!doctype html><html><head>" + shim +
     "</head><body>" + html + "</body></html>";

@@ -27,160 +27,229 @@
     console.error(text);
   }
 
-  function getPayload(value) {
-    if (typeof value !== "string") {
-      return value && typeof value === "object" ? value : {};
+  // Pick exactly ONE random non-empty popup message.
+  function getRandomPopupMessage(row) {
+    const available = [];
+
+    for (let i = 1; i <= 4; i++) {
+      const value = row[`Popup Message ${i}`];
+
+      if (value === null || value === undefined) continue;
+
+      const text = String(value).trim();
+
+      if (!text || text.toLowerCase() === "null") continue;
+
+      available.push(text);
     }
 
+    if (available.length === 0) return null;
+
+    const randomIndex = Math.floor(Math.random() * available.length);
+    return available[randomIndex];
+  }
+
+  // Show one message. No button is created.
+  function showRobot(message) {
+    if (!message) return;
+
+    const robot = document.createElement("div");
+    robot.id = "pregame-robot";
+    robot.className = "pregame-robot";
+
+    const bubble = document.createElement("div");
+    bubble.className = "robot-bubble";
+
+    const heading = document.createElement("div");
+    heading.className = "robot-heading";
+    heading.textContent = "GAME GUIDE";
+
+    const text = document.createElement("p");
+    text.className = "robot-message";
+    text.textContent = message;
+
+    bubble.append(heading, text);
+
+    const character = document.createElement("div");
+    character.className = "robot-character";
+    character.innerHTML = `
+      <span class="robot-antenna"></span>
+      <span class="robot-face">🤖</span>
+    `;
+
+    robot.append(bubble, character);
+    document.body.append(robot);
+
+    // Automatically hide the message after 8 seconds.
+    setTimeout(() => {
+      robot.classList.add("robot-fade-out");
+      setTimeout(() => robot.remove(), 500);
+    }, 8000);
+  }
+
+  // Read raw HTML, direct URLs, or JSON.
+  function extractGamePayload(value) {
+    if (value && typeof value === "object") {
+      return value;
+    }
+
+    if (typeof value !== "string") return {};
+
     const text = value.trim();
+
     if (!text) return {};
 
-    // A plain URL should be treated as a URL, not as HTML.
+    // Direct URL.
     if (/^https?:\/\/\S+$/i.test(text)) {
       return { url: text };
     }
 
-    // Raw HTML should be used directly.
-    if (text.startsWith("<") || /<(?:!doctype|html|head|body|script|canvas)\b/i.test(text)) {
-      return { html: value };
+    // Try JSON before treating text as HTML.
+    if (text.startsWith("{") || text.startsWith('"')) {
+      try {
+        const parsed = JSON.parse(text);
+
+        if (typeof parsed === "string") {
+          return extractGamePayload(parsed);
+        }
+
+        if (parsed && typeof parsed === "object") {
+          return parsed;
+        }
+      } catch (_) {
+        // Continue and check for HTML.
+      }
     }
 
-    // Also support JSON stored in a text column.
-    try {
-      const parsed = JSON.parse(text);
-
-      if (typeof parsed === "string") {
-        return getPayload(parsed);
-      }
-
-      if (parsed && typeof parsed === "object") {
-        return parsed;
-      }
-    } catch (_) {
-      // Not JSON; keep it as HTML below.
+    // Raw HTML.
+    if (
+      text.startsWith("<") ||
+      /<(?:!doctype|html|head|body|script|canvas)\b/i.test(text)
+    ) {
+      return { html: value };
     }
 
     return { html: value };
   }
 
+  function storageShim() {
+    return `<script>
+      (() => {
+        function createStorage() {
+          const values = Object.create(null);
 
-function getRandomPopupMessage(row) {
-  const messages = [];
+          return {
+            getItem(key) {
+              key = String(key);
+              return Object.prototype.hasOwnProperty.call(values, key)
+                ? values[key] : null;
+            },
+            setItem(key, value) {
+              values[String(key)] = String(value);
+            },
+            removeItem(key) {
+              delete values[String(key)];
+            },
+            clear() {
+              Object.keys(values).forEach(key => delete values[key]);
+            },
+            key(index) {
+              return Object.keys(values)[index] ?? null;
+            },
+            get length() {
+              return Object.keys(values).length;
+            }
+          };
+        }
 
-  for (let i = 1; i <= 4; i++) {
-    const value = row[`Popup Message ${i}`];
-
-    if (value === null || value === undefined) continue;
-
-    const message = String(value).trim();
-
-    if (!message || message.toLowerCase() === "null") continue;
-
-    messages.push(message);
+        for (const name of ["localStorage", "sessionStorage"]) {
+          try {
+            window[name].getItem("__arcade_test__");
+          } catch (_) {
+            try {
+              Object.defineProperty(window, name, {
+                configurable: true,
+                value: createStorage()
+              });
+            } catch (_) {}
+          }
+        }
+      })();
+    <\/script>`;
   }
 
-  if (messages.length === 0) return null;
+  function prepareHtml(html) {
+    const shim = storageShim();
 
-  return messages[Math.floor(Math.random() * messages.length)];
-}
+    if (/<head(?:\s[^>]*)?>/i.test(html)) {
+      return html.replace(/<head(?:\s[^>]*)?>/i, head => head + shim);
+    }
 
+    if (/<html(?:\s[^>]*)?>/i.test(html)) {
+      return html.replace(
+        /<html(?:\s[^>]*)?>/i,
+        tag => tag + "<head>" + shim + "</head>"
+      );
+    }
 
-function showRobot(message) {
-  if (!message) return false;
+    return "<!doctype html><html><head>" +
+      shim + "</head><body>" + html + "</body></html>";
+  }
 
-  const robot = document.createElement("div");
-  robot.id = "pregame-robot";
-  robot.className = "pregame-robot";
-
-  const bubble = document.createElement("div");
-  bubble.className = "robot-bubble";
-
-  const heading = document.createElement("div");
-  heading.className = "robot-heading";
-  heading.textContent = "GAME GUIDE";
-
-  const messageText = document.createElement("p");
-  messageText.className = "robot-message";
-  messageText.textContent = message;
-
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "START GAME →";
-
-  bubble.append(heading, messageText, button);
-
-  const character = document.createElement("div");
-  character.className = "robot-character";
-  character.innerHTML = `
-    <span class="robot-antenna"></span>
-    <span class="robot-face">🤖</span>
-  `;
-
-  robot.append(bubble, character);
-  document.body.append(robot);
-
-  button.addEventListener("click", () => {
-    robot.remove();
-    startGame();
-  });
-
-  return true;
-}
-
-  function startGame() {
-    loading.classList.remove("hidden");
-    gameMessage.classList.add("hidden");
-
-    const rawCode = field(gameData, [
+  function loadGame(row) {
+    const rawCode = field(row, [
       "Game Code HTML",
       "Game Code",
       "Game Code JSON",
+      "Game URL",
+      "URL",
       "game_code_html",
       "game_code",
       "gameCode",
       "code",
-      "html"
+      "html",
+      "url"
     ]);
 
-    const payload = getPayload(rawCode);
+    const payload = extractGamePayload(rawCode);
 
     const html =
       payload.html ||
       payload.htmlCode ||
       payload.gameHtml ||
       payload.content ||
-      (
-        typeof payload.code === "string" &&
-        /<(?:!doctype|html|head|body|script|canvas)\b/i.test(payload.code)
-          ? payload.code
-          : ""
-      );
+      "";
 
     const url =
       payload.url ||
       payload.src ||
       payload.gameUrl ||
-      payload.iframeUrl;
-
-    frame.setAttribute(
-      "sandbox",
-      "allow-scripts allow-forms allow-pointer-lock allow-modals allow-popups"
-    );
-    frame.setAttribute("allow", "fullscreen; autoplay; gamepad");
+      payload.iframeUrl ||
+      "";
 
     frame.onload = () => {
       loading.classList.add("hidden");
     };
 
+    frame.setAttribute("allow", "fullscreen; autoplay; gamepad");
+
     if (typeof html === "string" && html.trim()) {
-      frame.srcdoc = html;
-    } else if (typeof url === "string" && url.trim()) {
+      frame.setAttribute(
+        "sandbox",
+        "allow-scripts allow-forms allow-pointer-lock allow-modals allow-popups"
+      );
+
+      frame.srcdoc = prepareHtml(html);
+      return;
+    }
+
+    if (typeof url === "string" && url.trim()) {
       let parsed;
 
       try {
         parsed = new URL(url.trim());
       } catch (_) {
-        showError("The game link in Supabase is not a valid URL.");
+        showError("The game URL in Supabase is invalid.");
         return;
       }
 
@@ -189,28 +258,27 @@ function showRobot(message) {
         return;
       }
 
-      frame.src = parsed.href;
-    } else {
-      showError(
-        'No game HTML or URL was found. Check the "Game Code HTML" column.'
+      // External pages sometimes need their own origin permissions.
+      frame.setAttribute(
+        "sandbox",
+        "allow-scripts allow-same-origin allow-forms allow-pointer-lock allow-modals allow-popups"
       );
+
+      frame.src = parsed.href;
       return;
     }
 
-    // Avoid leaving the loading overlay on screen forever.
-    setTimeout(() => {
-      loading.classList.add("hidden");
-    }, 10000);
+    showError(
+      'No game HTML or URL was found. Check the "Game Code HTML" column in Supabase.'
+    );
   }
-
-  let gameData = null;
 
   async function init() {
     const cfg = window.SUPABASE_CONFIG || {};
     const id = new URLSearchParams(location.search).get("id");
 
     if (!id) {
-      showError("No game was selected. Go back and choose a game.");
+      showError("No game was selected. Return to the game library.");
       return;
     }
 
@@ -235,8 +303,6 @@ function showRobot(message) {
         return;
       }
 
-      gameData = data;
-
       const name = field(data, [
         "Name of Game", "name", "Name", "title", "game_name"
       ]) || "Untitled game";
@@ -249,16 +315,21 @@ function showRobot(message) {
       genreEl.textContent = genre;
       document.title = `${name} — Arcade`;
 
+      // Show one random message, then load the game immediately.
       const randomMessage = getRandomPopupMessage(data);
+      showRobot(randomMessage);
 
-if (!showRobot(randomMessage)) {
-  startGame();
-}
-      }
+      loadGame(data);
+
+      // Fallback if the iframe does not trigger its load event.
+      setTimeout(() => {
+        loading.classList.add("hidden");
+      }, 12000);
+
     } catch (err) {
       console.error(err);
       showError(
-        `Could not load this game: ${err.message || "Unknown error"}. Check the Supabase SELECT policy.`
+        `Could not load this game: ${err.message || "Unknown error"}`
       );
     }
   }
@@ -271,7 +342,7 @@ if (!showRobot(randomMessage)) {
         await document.exitFullscreen();
       }
     } catch (err) {
-      console.error("Fullscreen request failed:", err);
+      console.error("Fullscreen failed:", err);
     }
   });
 
